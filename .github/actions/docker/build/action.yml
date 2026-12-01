@@ -28,7 +28,7 @@ runs:
   steps:
     - name: Extract metadata (tags, labels) for Docker
       id: meta
-      uses: descope/.github/.github/actions/docker/metadata@4ccbbaed000670fd4f5b5bb57b83f9d4649a137a # main
+      uses: descope/.github/.github/actions/docker/metadata@2e38f4a220ed85129d76b30192bf226cd96b5303 # main
       with:
         images: |
           ${{inputs.image-name}}
