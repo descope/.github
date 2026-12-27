@@ -2,5 +2,12 @@
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": [
     "local>descope/renovate-config"
+  ],
+  "packageRules": [
+    {
+      "description": "This repo must not pin its own main: each merge makes a new digest. Update the pin by hand after a real action change. descope/etc#22488",
+      "matchPackageNames": ["descope/.github"],
+      "enabled": false
+    }
   ]
 }
