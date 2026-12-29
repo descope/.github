@@ -112,7 +112,6 @@ def classify(tool, tokens, prefix):
 def commands(line):
     """Yield (offset, rule) for each offending command in one logical line."""
     line = ECHO.sub(lambda m: " " * len(m[0]), line)
-    line = REDIRECT.sub(lambda m: " " * len(m[0]), line)
     # Blank the array syntax and keep the offsets.
     line = EXEC_FORM.sub(lambda m: re.sub(r"""[\[\]",]""", " ", m[0]), line)
 
@@ -130,6 +129,8 @@ def commands(line):
         return re.sub(r"""[\s;|&"'`()]""", "\0", quoted)
 
     line = QUOTED.sub(hide, line)
+    # After `hide`: a quoted redirect target is one word here.
+    line = REDIRECT.sub(lambda m: " " * len(m[0]), line)
     yield from nested
     start = 0
     for separator in [*SEPARATOR.finditer(line), None]:

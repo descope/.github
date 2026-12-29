@@ -107,6 +107,8 @@ class LintTest(unittest.TestCase):
         self.assert_rules('  run: npm install "$(cat pkg)"', [])
         self.assert_rules('  run: pnpm install --filter "$(cat f)" --frozen-lockfile', [])
         self.assert_rules('  run: npm --prefix "$(pwd)" install', ["E1"])
+        self.assert_rules('  run: npm install > "$LOG"', ["E1"])
+        self.assert_rules('  run: yarn > "$(mktemp)"', ["E2"])
 
     def test_folded_scalars(self):
         self.assert_rules("  run: >-\n    pnpm install\n    --frozen-lockfile\n", [])
