@@ -43,6 +43,11 @@ QUOTED_OR_COMMENT = re.compile(r""""(?:\\.|[^"\\])*"|'[^']*'|((?<!\S)#.*)""")
 ECHO = re.compile(r"""(?<![\w./-])echo(?![\w./-])(?:"(?:\\.|[^"\\])*"|'[^']*'|[^&;|"'])*""")
 REDIRECT = re.compile(r"""\d*&?>>?\s*&?[^\s;&|"'()]*|<\s*[^\s;&|"'()]+""")
 SEPARATOR = re.compile(r"""&&|\|\||[;|&"'`()]""")
+QUOTED = re.compile(r""""(?:\\.|[^"\\])*"|'[^']*'""")
+# Text before a quoted string that makes the string a command: `sh -c`, `run:`, `"installCommand":`.
+COMMAND_STRING = re.compile(r"""(?:\s-\w*c\s+|\beval\s+|(?:\brun|command)["']?\s*[:=]\s*)$""", re.I)
+# A `>` block scalar: YAML joins its equally indented lines with spaces.
+FOLDED = re.compile(r"(\s*(?:-\s+)?)[\w.-]+:\s+>[-+\d]*\s*$")
 # Exec form: `RUN ["npm", "install"]`.
 EXEC_FORM = re.compile(r"""\[\s*"[^"]*"(?:\s*,\s*"[^"]*")*\s*\]""")
 TOOL = re.compile(r"[@+-]*(npm|pnpm|yarn|bun)(?:@[\w.-]+)?")
@@ -54,7 +59,9 @@ YARN_PREFIX = re.compile(
 VALUE_FLAGS = {
     "--prefix", "-C", "--dir", "--cwd", "--filter", "-F", "--registry", "--workspace",
     "--omit", "--include", "--cache", "--userconfig", "--loglevel", "--location", "--tag",
-    "--install-strategy", "--reporter",
+    "--install-strategy", "--reporter", "--network-timeout", "--network-concurrency",
+    "--cache-folder", "--modules-folder", "--mutex", "--fetch-retries", "--fetch-timeout",
+    "--maxsockets",
 }
 YAML_LABEL = re.compile(r"\s*(?:-\s+)?(?:name|description):")
 
@@ -108,19 +115,31 @@ def commands(line):
     line = REDIRECT.sub(lambda m: " " * len(m[0]), line)
     # Blank the array syntax and keep the offsets.
     line = EXEC_FORM.sub(lambda m: re.sub(r"""[\[\]",]""", " ", m[0]), line)
+
+    # A quoted argument is one word of its command: hide its spaces and separators behind NUL.
+    # A quoted command is scanned on its own.
+    nested = []
+
+    def hide(match):
+        text, quoted = match.string, match[0]
+        if COMMAND_STRING.search(text[:match.start()]) or (
+                quoted[0] == '"' and ("$(" in quoted or "`" in quoted)):
+            inner = quoted[1:-1].replace('\\"', ' "')
+            nested.extend((match.start() + 1 + offset, rule) for offset, rule in commands(inner))
+            return " " * len(quoted)
+        return re.sub(r"""[\s;|&"'`()]""", "\0", quoted)
+
+    line = QUOTED.sub(hide, line)
+    yield from nested
     start = 0
     for separator in [*SEPARATOR.finditer(line), None]:
         end = separator.start() if separator else len(line)
         tokens = list(re.finditer(r"\S+", line[start:end]))
         for index, token in enumerate(tokens):
-            tool = TOOL.fullmatch(token[0])
+            tool = TOOL.fullmatch(token[0].strip("\0"))
             if not tool:
                 continue
-            args = [t[0] for t in tokens[index + 1:]]
-            # `npm install "$PKG"`: this quote opens an argument, it does not end the command.
-            if (separator and separator[0] in "\"'" and end and line[end - 1].isspace()
-                    and line[end + 1:end + 2] not in ("", " ", ",", "&", ";", "|", "}", "]", ")")):
-                args.append("QUOTED")
+            args = [t[0].replace("\0", "") for t in tokens[index + 1:]]
             offset = start + token.start()
             rule = classify(tool[1], args, line[:offset])
             if rule:
@@ -133,15 +152,26 @@ def commands(line):
 def logical_lines(lines, is_yaml):
     """Join `\\` continuations. Yield (text, [(offset, line number), ...])."""
     text, starts = "", []
+    folded = None  # key column of the open `>` scalar
     for number, raw in enumerate(lines, 1):
         stripped = raw.lstrip()
         if stripped.startswith(("#", "@#")) or (is_yaml and YAML_LABEL.match(raw)):
             continue
         part = QUOTED_OR_COMMENT.sub(lambda m: "" if m[1] else m[0], raw).rstrip()
         starts.append((len(text), number))
+        indent = len(raw) - len(stripped)
+        if folded is not None and stripped and indent <= folded:
+            folded = None
         if part.endswith("\\"):
             text += part[:-1] + " "
             continue
+        if is_yaml and (header := FOLDED.match(part)):
+            folded = len(header[1])
+        elif folded is not None and stripped and number < len(lines):
+            following = lines[number].lstrip()
+            if following and len(lines[number]) - len(following) == indent:
+                text += part + " "
+                continue
         yield text + part, starts
         text, starts = "", []
     if starts:
@@ -156,7 +186,7 @@ def scan_file(path, is_yaml):
         for offset, rule in commands(text):
             number = starts[bisect.bisect_right(starts, (offset, len(lines) + 1)) - 1][1]
             allow = ALLOW_COMMENT.search(lines[number - 1])
-            if not allow and number > 1:
+            if not allow and number > 1 and lines[number - 2].lstrip().startswith(("#", "@#")):
                 allow = ALLOW_COMMENT.search(lines[number - 2])
             yield number, rule, allow[1] if allow else None
 

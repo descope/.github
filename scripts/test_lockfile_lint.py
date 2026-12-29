@@ -97,6 +97,24 @@ class LintTest(unittest.TestCase):
         self.assert_rules('RUN ["apt-get", "install", "-y", "yarn"]', [], "Dockerfile")
         self.assert_rules("      run: npm install --audit false --fund false", ["E1"])
 
+    def test_quoted_arguments_stay_in_their_command(self):
+        self.assert_rules('  run: pnpm install --filter "@acme/web" --frozen-lockfile', [])
+        self.assert_rules('  run: npm --prefix "$DIR" install', ["E1"])
+        self.assert_rules('  run: npm --prefix="my dir" install', ["E1"])
+        self.assert_rules('  run: gh pr comment --body "npm install"', [])
+        self.assert_rules('  run: bash -lc "npm --prefix \\"$DIR\\" install"', ["E1"])
+        self.assert_rules('  run: echo ok && X="$(npm install)"', ["E1"])
+
+    def test_folded_scalars(self):
+        self.assert_rules("  run: >-\n    pnpm install\n    --frozen-lockfile\n", [])
+        self.assert_rules("- run: >\n    npm\n    install\n", ["E1"])
+        self.assert_rules("  run: >\n    npm ci --ignore-scripts\n\n    npm i\n", ["E1"])
+        self.assert_rules("  run: |\n    npm\n    install\n", [])
+
+    def test_flag_values_are_not_packages(self):
+        self.assert_rules("  run: yarn --network-timeout 600000", ["E2"])
+        self.assert_rules("  run: npm install --fetch-retries 3", ["E1"])
+
     def test_scanned_file_names(self):
         for name in ["Dockerfile", "svc/Dockerfile.prod", "a.dockerfile", "Makefile",
                      "GNUmakefile", "build.mk", ".github/scripts/i.sh", ".github/a/action.yaml"]:
@@ -155,6 +173,7 @@ class LintTest(unittest.TestCase):
     def test_allow_comment_does_not_reach_further_or_work_without_reason(self):
         for content in [
             "# lockfile-lint: allow old\n\n  run: npm i\n",
+            "  run: npm i --global x # lockfile-lint: allow old\n  run: npm i\n",
             "  run: npm i # lockfile-lint: allow\n",
         ]:
             with self.subTest(content=content):
@@ -195,7 +214,7 @@ class LintTest(unittest.TestCase):
     def test_file_names_cannot_inject_workflow_commands(self):
         code, out = self.run_lint({"a\n::add-mask::x/package.json": "{}"})
         self.assertEqual(code, 1, out)
-        self.assertNotIn("\n::add-mask", out)
+        self.assertIn("::error file=a%0A%3A%3Aadd-mask%3A%3Ax/package.json,line=1,", out)
 
     def test_symlink_out_of_root_is_not_read(self):
         with tempfile.TemporaryDirectory() as base:
