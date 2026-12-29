@@ -104,12 +104,17 @@ class LintTest(unittest.TestCase):
         self.assert_rules('  run: gh pr comment --body "npm install"', [])
         self.assert_rules('  run: bash -lc "npm --prefix \\"$DIR\\" install"', ["E1"])
         self.assert_rules('  run: echo ok && X="$(npm install)"', ["E1"])
+        self.assert_rules('  run: npm install "$(cat pkg)"', [])
+        self.assert_rules('  run: pnpm install --filter "$(cat f)" --frozen-lockfile', [])
+        self.assert_rules('  run: npm --prefix "$(pwd)" install', ["E1"])
 
     def test_folded_scalars(self):
         self.assert_rules("  run: >-\n    pnpm install\n    --frozen-lockfile\n", [])
         self.assert_rules("- run: >\n    npm\n    install\n", ["E1"])
         self.assert_rules("  run: >\n    npm ci --ignore-scripts\n\n    npm i\n", ["E1"])
         self.assert_rules("  run: |\n    npm\n    install\n", [])
+        self.assert_rules(
+            "  run: >-\n    if true; then\n      npm install\n      npm run build\n    fi\n", ["E1"])
 
     def test_flag_values_are_not_packages(self):
         self.assert_rules("  run: yarn --network-timeout 600000", ["E2"])

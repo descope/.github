@@ -126,7 +126,7 @@ def commands(line):
                 quoted[0] == '"' and ("$(" in quoted or "`" in quoted)):
             inner = quoted[1:-1].replace('\\"', ' "')
             nested.extend((match.start() + 1 + offset, rule) for offset, rule in commands(inner))
-            return " " * len(quoted)
+            return "\0" * len(quoted)
         return re.sub(r"""[\s;|&"'`()]""", "\0", quoted)
 
     line = QUOTED.sub(hide, line)
@@ -152,7 +152,7 @@ def commands(line):
 def logical_lines(lines, is_yaml):
     """Join `\\` continuations. Yield (text, [(offset, line number), ...])."""
     text, starts = "", []
-    folded = None  # key column of the open `>` scalar
+    folded = base = None  # key column and content indent of the open `>` scalar
     for number, raw in enumerate(lines, 1):
         stripped = raw.lstrip()
         if stripped.startswith(("#", "@#")) or (is_yaml and YAML_LABEL.match(raw)):
@@ -162,14 +162,16 @@ def logical_lines(lines, is_yaml):
         indent = len(raw) - len(stripped)
         if folded is not None and stripped and indent <= folded:
             folded = None
+        if folded is not None and base is None and stripped and indent > folded:
+            base = indent
         if part.endswith("\\"):
             text += part[:-1] + " "
             continue
         if is_yaml and (header := FOLDED.match(part)):
-            folded = len(header[1])
-        elif folded is not None and stripped and number < len(lines):
+            folded, base = len(header[1]), None
+        elif folded is not None and indent == base and stripped and number < len(lines):
             following = lines[number].lstrip()
-            if following and len(lines[number]) - len(following) == indent:
+            if following and len(lines[number]) - len(following) == base:
                 text += part + " "
                 continue
         yield text + part, starts
