@@ -1,0 +1,27 @@
+name: lockfile-lint
+on:
+  pull_request:
+  merge_group:
+permissions:
+  contents: read
+jobs:
+  lockfile-lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: repo
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: descope/.github
+          ref: main
+          path: tool
+          sparse-checkout: scripts
+          persist-credentials: false
+      - name: Test the checker
+        if: github.repository == 'descope/.github'
+        run: python3 -m unittest discover -s repo/scripts -p 'test_*.py' -v
+      - name: lockfile-lint
+        run: python3 tool/scripts/lockfile_lint.py --root repo
