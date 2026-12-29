@@ -1,0 +1,3 @@
+/scripts/lockfile_lint.py @descope/devops
+/scripts/test_lockfile_lint.py @descope/devops
+/.github/workflows/lockfile-lint.yml @descope/devops

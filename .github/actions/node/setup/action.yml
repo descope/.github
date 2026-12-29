@@ -27,4 +27,4 @@ runs:
 
     - name: Install Dependencies 🪛
       shell: bash
-      run: npm i
+      run: npm ci
